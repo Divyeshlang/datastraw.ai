@@ -53,9 +53,9 @@ export async function answer(messages: Message[], signal: AbortSignal) {
   const r = await request(
     "/v2/chat/completions",
     {
-      model: "sarvam-105b",
+      model: "sarvam-105b-conversations",
       reasoning_effort: null,
-      max_tokens: 120,
+      max_tokens: 256,
       messages: [{ role: "system", content: prompt }, ...conversation(messages)],
     },
     signal,

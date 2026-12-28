@@ -113,3 +113,26 @@ it("keeps the model history user-first after greetings and interruptions", () =>
     ]),
   ).toEqual([{ role: "user", content: "Hello Who are you?" }]);
 });
+
+it("uses the dialogue model and never returns hidden reasoning as speech", async () => {
+  const { answer } = await import("../server/voice/provider");
+  const fetchMock = vi.fn(async (_url: string, _init: RequestInit) =>
+    Response.json({
+      choices: [{ message: { content: "", reasoning_content: "hidden" } }],
+    }),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  try {
+    await expect(
+      answer(
+        [{ role: "user", content: "Hello" }],
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow("Empty reply");
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1].body)).model).toBe(
+      "sarvam-105b-conversations",
+    );
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
