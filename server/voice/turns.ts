@@ -17,6 +17,16 @@ export function language(
   detected?: string,
 ): keyof typeof prompts {
   const hindi = /[\u0904-\u0939]/.test(text);
+  // After an English turn the recognizer may transliterate the entire next turn.
+  const romanHindi =
+    /\b(namaste|namaskar|mera|mere|meri|mujhe|aap|kya|kaise|kahaan?|kab|kitna|kitni|karo|karna|kijiye|kariye|chahiye|madad|hai|hain|nahi|haan|dhanyavaad|shukriya)\b/i.test(
+      text,
+    );
+  if (romanHindi && !hindi) {
+    const englishWords =
+      /\b(order|track|status|help|please|cancel|delivery|shipping|refund|return|payment|cash|cod|discount|offer|product|damaged|bottle|support|agent|human|replace|replacement|policy|charge|charges|what|where|how|can you)\b/i;
+    return englishWords.test(text) ? "mixed" : "hi";
+  }
   const hindiGrammar =
     /(?:^|\s)(?:मेरा|मेरी|मेरे|मुझे|करना|है|क्या|आप|कीजिए|चाहिए|करो|कहाँ|नहीं|हैं)(?=\s|[।?!,.]|$)/u.test(
       text,

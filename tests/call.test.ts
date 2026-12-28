@@ -120,6 +120,11 @@ it("keeps the model history user-first after greetings and interruptions", () =>
 
 it.each([
   ["मेरा ऑर्डर ट्रैक करना है", "mixed"],
+  ["Namaste, aap meri kya madad kar sakti hain?", "hi"],
+  ["Mera order track kar raha hai, please help kijiye.", "mixed"],
+  ["Mujhe madad chahiye.", "hi"],
+  ["Order kaha hai?", "mixed"],
+  ["Where is my order?", "en"],
   ["What company do you work for?", "en"],
   ["वॉट कंपनी डू यू वर्क फॉर", "en"],
   ["आप मेरी क्या मदद कर सकती हैं?", "hi"],

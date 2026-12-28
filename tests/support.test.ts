@@ -162,6 +162,7 @@ describe("cancel_order", () => {
 describe("policies and handoff", () => {
   it.each([
     ["shipping cost", "₹499"],
+    ["What company do you work for?", "Aura Skincare"],
     ["shipping fee", "₹50"],
     ["cash on delivery", "₹2,500"],
     ["COD", "UPI"],

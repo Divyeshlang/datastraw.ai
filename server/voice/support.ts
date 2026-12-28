@@ -92,7 +92,7 @@ function identify(t: string): Topic | undefined {
   )
     return "lookup";
   if (
-    /^(hi|hello|hey|good morning|नमस्ते|हेलो|हैलो|नमस्कार|thanks|thank you)[!.।, ]*$/i.test(
+    /^(hi|hello|hey|good morning|नमस्ते|हेलो|हैलो|नमस्कार|thanks|thank you|(?:what|which) (?:company|brand) do you (?:work for|represent))[?!.।, ]*$/i.test(
       t,
     )
   )
