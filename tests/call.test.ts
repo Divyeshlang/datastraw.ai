@@ -160,3 +160,12 @@ it("switches the reply instruction back to English after a Hindi turn", async ()
     vi.unstubAllGlobals();
   }
 });
+
+it.each([
+  ["मेरा ऑर्डर ट्रैक करना है", "mixed"],
+  ["What company do you work for?", "en"],
+  ["वॉट कंपनी डू यू वर्क फॉर", "en"],
+  ["आप मेरी क्या मदद कर सकती हैं?", "hi"],
+])("handles code-mixed recognition of %s", (text, expected) => {
+  expect(language(text, "hi-IN")).toBe(expected);
+});

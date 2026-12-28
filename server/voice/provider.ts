@@ -61,6 +61,9 @@ export async function answer(
     mixed:
       "Reply in conversational Hinglish, mixing Devanagari Hindi with English words in Latin script.",
   }[locale];
+  const turns = conversation(messages);
+  const latest = turns.at(-1);
+  if (latest) latest.content += "\n[Reply language: " + instruction + "]";
   const r = await request(
     "/v2/chat/completions",
     {
@@ -69,15 +72,46 @@ export async function answer(
       max_tokens: 256,
       messages: [
         { role: "system", content: prompt + " For this turn: " + instruction },
-        ...conversation(messages),
+        ...turns,
       ],
     },
     signal,
   );
   const text = (await r.json()).choices?.[0]?.message?.content?.trim();
   if (!text) throw new Error("Empty reply");
-  if (locale === "en" && /[\u0900-\u097f]/.test(text))
-    return "Sorry, could you repeat that so I can answer in English?";
+  const hasHindi = /[\u0904-\u0939]/.test(text);
+  if (
+    (locale === "en" && hasHindi) ||
+    (locale !== "en" && !hasHindi) ||
+    (locale === "mixed" && !/[a-z]/i.test(text))
+  ) {
+    const rewrite = await request(
+      "/v2/chat/completions",
+      {
+        model: "sarvam-105b-conversations",
+        max_tokens: 160,
+        messages: [
+          {
+            role: "system",
+            content:
+              "Translate this reply without answering it. Return only the translation. " +
+              instruction,
+          },
+          { role: "user", content: text },
+        ],
+      },
+      signal,
+    );
+    const result = (
+      await rewrite.json()
+    ).choices?.[0]?.message?.content?.trim();
+    if (result && language(result) === locale) return result as string;
+    return {
+      en: "Sorry, could you repeat that?",
+      hi: "माफ़ कीजिए, क्या आप फिर से कह सकते हैं?",
+      mixed: "Sorry, क्या आप फिर से बता सकते हैं?",
+    }[locale];
+  }
   return text as string;
 }
 export async function speak(
