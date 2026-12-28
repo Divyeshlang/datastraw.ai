@@ -8,14 +8,23 @@ import {
 } from "../shared/records";
 import type { Settings } from "../shared/settings";
 
-// The recognizer timestamps refer to the start of the 16 kHz input stream.
-// Use the same monotonic clock for the capture origin and scheduled playback.
+// Timing only. Provider VAD still decides when to interrupt or reply.
+export function audibleFrame(pcm: Int16Array) {
+  let energy = 0;
+  for (const sample of pcm) energy += sample * sample;
+  return energy > pcm.length * 230 ** 2;
+}
+// Prefer local audio because the recognizer can include trailing silence.
 export function speechEnd(
   origin: number | undefined,
   seconds: number | undefined,
   detected: number | undefined,
   now: number,
+  audible?: number,
 ) {
+  const cutoff = detected ?? now;
+  if (audible !== undefined && audible <= cutoff && cutoff - audible < 2500)
+    return audible;
   if (origin !== undefined && typeof seconds === "number" && seconds > 0) {
     const end = origin + seconds * 1000;
     if (end <= now && now - end < 15000) return end;

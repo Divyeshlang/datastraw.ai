@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { Journal, speechEnd } from "../client/records";
+import { Journal, speechEnd, audibleFrame } from "../client/records";
 import { resetDemo } from "../client/history";
 import { defaults } from "../shared/settings";
 import { snapshot, type TurnInfo } from "../shared/records";
@@ -49,6 +49,12 @@ it("times each response once from the end of input through scheduled playback", 
   });
   expect(JSON.stringify(call)).not.toContain("private");
   expect(show.mock.lastCall?.[0].partial).toBe("");
+});
+it("includes trailing detection silence in reply time while ignoring low-level noise and stale audio", () => {
+  expect(audibleFrame(new Int16Array(640).fill(90))).toBe(false);
+  expect(audibleFrame(new Int16Array(640).fill(-800))).toBe(true);
+  expect(speechEnd(720, 7.4, 8249, 8335, 7610)).toBe(7610);
+  expect(speechEnd(720, 7.4, 8249, 8335, 1000)).toBe(8120);
 });
 it("falls back to end detection or final transcript when provider timestamps are unavailable", () => {
   expect(speechEnd(50, 990, 800, 900)).toBe(800);

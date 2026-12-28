@@ -1,7 +1,7 @@
 import type { SupportEvent } from "../../shared/support";
 import { defaults, type Settings } from "../../shared/settings";
 import type { LiveView, SavedCall } from "../../shared/records";
-import { Journal, speechEnd } from "../records";
+import { Journal, speechEnd, audibleFrame } from "../records";
 export type Status =
   | "Ready to call"
   | "Connecting"
@@ -19,6 +19,7 @@ export function startCall(
   const journal = new Journal(initial, show);
   let handoff: SavedCall["handoff"];
   let origin: number | undefined, detected: number | undefined;
+  let audible: number | undefined;
   let current = initial;
   function configure(value: Settings) {
     current = value;
@@ -131,6 +132,8 @@ export function startCall(
           return end("Connection too slow for audio. Please reconnect.");
         ws.send(data);
         origin ??= performance.now() - data.byteLength / 32;
+        if (detected === undefined && audibleFrame(new Int16Array(data)))
+          audible = performance.now();
       }
     };
     ws.onclose = ws.onerror = () =>
@@ -148,8 +151,15 @@ export function startCall(
           case "customer":
             journal.receive(
               event,
-              speechEnd(origin, event.end_s, detected, performance.now()),
+              speechEnd(
+                origin,
+                event.end_s,
+                detected,
+                performance.now(),
+                audible,
+              ),
             );
+            audible = undefined;
             detected = undefined;
             break;
           case "partial":
