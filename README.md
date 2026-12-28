@@ -1,10 +1,16 @@
 # Aria · Aura Skincare
 
-[Open the live app](https://aura-aria.onrender.com/) · [Source code](https://github.com/Divyeshlang/datastraw.ai)
+[Open the live app](https://aura-aria.onrender.com/) · [Design decisions](DECISIONS.md) · [Source code](https://github.com/Divyeshlang/datastraw.ai)
 
-Aria is a browser-based customer support demo for Aura Skincare. In Chrome, open **Sample orders**, select **Start Call**, allow microphone access and speak naturally. There is no login or phone number. Use only the mock credentials. Click **End Call** to review the transcript, tools and structured record.
+Aria answers calls for a mock skincare shop in English, Hindi and Hinglish. Customers can track an order, ask about returns or request a cancellation. A support manager can change how Aria speaks during a call and review what happened afterwards.
 
-For a first test, ask “Where is my order?” Say “Order one zero one” and then “Four three two one” when prompted. Expect an out-for-delivery update. Try the **Voice controls** during the call. Changes affect the next reply and leave audio already playing alone.
+## Try a call in Chrome
+
+1. Open **Sample orders**, click **Start Call** and allow microphone access. No login or phone call is needed. Use only the sample details.
+2. Ask “Where is my order?” Say “Order one zero one” when prompted. Aria should still be asking for verification at this point.
+3. Say “Four three two one”. You should now hear that the order is out for delivery.
+4. While Aria speaks, switch the tone to **Formal** and ask about shipping. Listen for the change in wording on the next reply.
+5. Click **End Call**. Compare the transcript with the tools used. The lookup should appear only after you supplied both pieces of information.
 
 ## Run locally
 
@@ -16,7 +22,12 @@ cd datastraw.ai
 npm ci --include=dev
 ```
 
-Copy `.env.example` to `.env` in the repository root. Use `Copy-Item .env.example .env` in PowerShell or `cp .env.example .env` on macOS/Linux. If a local file already exists, edit it in place. Set `SARVAM_API_KEY` there. Keep that file private. Never put the key in a client variable or commit it.
+Copy [`.env.example`](.env.example) to `.env` in the repository root. Use `Copy-Item .env.example .env` in PowerShell or `cp .env.example .env` on macOS/Linux. If a local file already exists, edit it in place.
+
+| Variable | Where it is used |
+| --- | --- |
+| `SARVAM_API_KEY` | The Node server uses this for speech recognition, intent classification and voice synthesis. Set it in your private `.env` or Render environment. Keep it out of browser code and Git. |
+| `PORT` | Optional local HTTP and WebSocket port. Defaults to 3000. Render supplies its own value. |
 
 ```sh
 npm test
@@ -24,7 +35,7 @@ npm run build
 npm start
 ```
 
-Open [localhost on port 3000](http://localhost:3000). Set `PORT` in `.env` to change the default. The Node server loads the environment and serves the compiled client from `dist/`. Rebuild after editing the client and restart after server or environment changes. Use localhost or HTTPS for microphone access.
+Open [localhost on port 3000](http://localhost:3000). The Node server loads the environment and serves the compiled client from `dist/`. Rebuild after editing the client and restart after server or environment changes. Use localhost or HTTPS for microphone access.
 
 ## How a call works
 
@@ -43,17 +54,31 @@ Chrome → localStorage (settings and signed cancellation receipt)
        → IndexedDB (call records) → Call history and Dashboard
 ```
 
-- [Call session](server/voice/callSession.ts) coordinates turn-taking, playback, interruption and timeouts. [Browser audio](client/audio/call.ts) clears queued audio when speech begins. The silence timer starts after playback finishes.
-- [Support logic](server/voice/support.ts) selects a topic and uses [policy text](server/voice/policies.ts). The [provider adapter](server/voice/provider.ts) accepts only a known classification label from the conversation model. The server chooses the answer and runs the tools.
-- [Order tools](server/tools/orders.ts) verify the ID and phone suffix together. Cancellation requires Processing status, the matching verified order and a clear confirmation after the order-specific question finishes playing. A saved receipt restores cancellation status without authorizing a lookup. Human handoff is simulated and can proceed without verification.
+### Follow a cancellation through the code
+
+Suppose someone says “Cancel order 103” and then interrupts Aria with “yes”. Should the order be cancelled? The answer depends on whether the caller heard the whole confirmation question.
+
+1. **Capture speech.** The [microphone worklet](public/mic.js) sends 40 milliseconds of raw audio at a time. [Browser audio](client/audio/call.ts) passes each chunk over one open WebSocket. Replies travel back over that same connection.
+2. **Understand the request.** [Support logic](server/voice/support.ts) recognizes common requests directly. For unclear wording, the [provider adapter](server/voice/provider.ts) asks the model to pick a topic from a fixed list. The server uses that topic to select [policy wording](server/voice/policies.ts) and decide which checks to run.
+3. **Verify the caller.** The server calls `get_order_details` with the order ID and last four phone digits. If the pair matches and the order is still Processing, Aria names the order and asks whether to cancel it.
+4. **Wait for the question to finish.** The [call session](server/voice/callSession.ts) sends a `drain` event when the last audio chunk leaves the server. The browser still has audio queued. It sends `played:<id>` only after playback finishes. An interruption changes the reply ID, so a late acknowledgement for the old question cannot authorize cancellation.
+5. **Check again before changing the order.** [`cancel_order`](server/tools/orders.ts) checks the verified order, its current status, the pending confirmation and the caller’s answer. An early “yes” fails. A clear “yes” after the full question can succeed once.
+
+To try this yourself, reset the sample orders and use ORD-103 with 1177. Compare the result with the [playback tests](tests/call.test.ts) and [order tests](tests/support.test.ts). After a successful cancellation, the browser stores a signed receipt. A later call can restore the cancelled status, but the caller still has to verify the order again.
+
+### Other useful starting points
+
+- [Call timing](server/voice/turns.ts) starts the silence timer after playback. Aria checks in once and then says goodbye. A caller can also ask for a simulated human handoff without knowing an order ID. In both cases the browser waits for the final audio, receives `ended` and closes the socket with normal status `1000`.
 - [Settings](shared/settings.ts) restrict custom guidance to recognized percentage offers and courtesy instructions such as thanking customers, using a verified first name or offering further help. Unsupported guidance is flagged. [Reply styling](server/voice/style.ts) adjusts wording without granting tool permissions.
 - [Call records](client/records.ts) store text, timestamps, measured reply times and outcomes. Sentiment is a keyword estimate. An interrupted line can include generated words the caller did not hear. Reply timing estimates the interval from the last audible microphone frame to scheduled playback, with recognition timestamps as a fallback. Greetings and silence prompts have no customer reply time.
 
 ## Option A · Manager dashboard
 
-[Dashboard calculations](client/callMetrics.ts) count completed call records, divide resolved calls by all calls and rank the recorded reasons by frequency. Each unresolved call or human handoff opens its saved record. An empty history shows a dash for the resolved share.
+I chose the dashboard because a support manager needs a quick way to answer “Which customers still need help?”
+In one test, Aria answered the shipping question correctly, but the caller eventually asked for a person.
+That call belongs in follow-up. The manager can open the transcript directly from the list and see how the conversation changed.
 
-<!-- Author to add 3–4 lines about who this helps and why this option was chosen. -->
+The [dashboard](client/callMetrics.ts) counts each saved call once, ranks reasons by frequency and divides resolved calls by all calls. With three calls, one resolved, one unresolved and one handed off, the manager sees **33.3% resolved** and **two follow-ups**. An empty history shows a dash for the percentage.
 
 ## Manual voice checks
 
@@ -90,4 +115,5 @@ Start with **Reset defaults**. Between order tests, end the call and use **Sampl
 - This demo uses six mock orders. No real refunds, transfers or shipments occur. The server allows three connected calls at once and limits calls to 15 minutes.
 - Settings, cancellation state and call history belong to one browser profile and site origin. Other devices have separate data. Clearing site data removes the saved state. Rotating the server key invalidates prior cancellation receipts.
 - Speech goes to Sarvam for recognition, selected conversation text for classification and reply text for synthesis. The app saves transcripts locally, including spoken sample digits. Anyone using the same browser profile can read them. Use mock data only.
-- Automated tests cover application logic with simulated provider events. A real microphone check is still needed for noise sensitivity, pronunciation, perceived warmth, language switching and end-to-end latency. Network conditions and recognition errors can affect results.
+- The six manual Chrome scenarios passed in the tester’s microphone run. In one call, 15 timed replies ranged from 0.50 to 1.66 seconds and averaged 1.15 seconds. These are estimates from one call. Microphone noise, recognition and network conditions can change the result.
+- In one interrupted handoff, a second request for a person triggered a second `transfer_to_human` entry. The tool log counts invocations. The dashboard counts that conversation as one call.
