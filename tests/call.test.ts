@@ -102,3 +102,14 @@ it("bounds the wait for a missing final transcript", async () => {
     expect.stringContaining("timed out"),
   );
 });
+
+import { conversation } from "../server/voice/provider";
+it("keeps the model history user-first after greetings and interruptions", () => {
+  expect(
+    conversation([
+      { role: "assistant", content: "Welcome" },
+      { role: "user", content: "Hello" },
+      { role: "user", content: "Who are you?" },
+    ]),
+  ).toEqual([{ role: "user", content: "Hello Who are you?" }]);
+});

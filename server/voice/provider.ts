@@ -31,8 +31,23 @@ async function request(path: string, body: unknown, signal: AbortSignal) {
     body: JSON.stringify(body),
     signal,
   });
-  if (!response.ok) throw new Error("Provider HTTP " + response.status);
+  if (!response.ok) {
+    await response.body?.cancel();
+    const service = path.includes("chat") ? "Conversation" : "Speech synthesis";
+    throw new Error(service + " HTTP " + response.status);
+  }
   return response;
+}
+// A greeting or silence prompt is not a customer turn. Merge interrupted turns.
+export function conversation(messages: Message[]) {
+  const turns: Message[] = [];
+  for (const message of messages.slice(-10)) {
+    const last = turns.at(-1);
+    if (!last && message.role === "assistant") continue;
+    if (last?.role === message.role) last.content += " " + message.content;
+    else turns.push({ ...message });
+  }
+  return turns;
 }
 export async function answer(messages: Message[], signal: AbortSignal) {
   const r = await request(
@@ -41,7 +56,7 @@ export async function answer(messages: Message[], signal: AbortSignal) {
       model: "sarvam-105b",
       reasoning_effort: null,
       max_tokens: 120,
-      messages: [{ role: "system", content: prompt }, ...messages.slice(-10)],
+      messages: [{ role: "system", content: prompt }, ...conversation(messages)],
     },
     signal,
   );

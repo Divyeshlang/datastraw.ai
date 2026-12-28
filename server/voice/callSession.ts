@@ -2,7 +2,10 @@ import WebSocket from "ws";
 import * as provider from "./provider";
 import { Silence, language, prompts } from "./turns";
 
-export function callSession(client: WebSocket, service = provider) {
+export function callSession(
+  client: WebSocket,
+  service: Pick<typeof provider, "recognize" | "answer" | "speak"> = provider,
+) {
   const speech = service.recognize();
   const history: provider.Message[] = [];
   let locale: keyof typeof prompts = "en";
@@ -83,7 +86,11 @@ export function callSession(client: WebSocket, service = provider) {
           ? "Voice credits are exhausted. Please contact the demo owner."
           : reason.endsWith("429")
             ? "The voice service is busy. Please try again shortly."
-            : undefined,
+            : /^(Conversation|Speech synthesis) HTTP \d{3}$/.test(reason)
+              ? reason + ". Please restart the call."
+              : reason === "Empty reply"
+                ? "The conversation service returned no reply. Please try again."
+                : undefined,
       );
     }
   }
