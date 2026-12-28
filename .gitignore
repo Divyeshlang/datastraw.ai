@@ -1,0 +1,9 @@
+.env
+.env.*
+!.env.example
+assessment.pdf
+Datastraw AI Voice Agent Assessment.pdf
+*.pdf
+node_modules/
+dist/
+*.log

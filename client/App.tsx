@@ -1,0 +1,107 @@
+import { useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { Phone, PhoneOff, Mic, AudioLines, Globe2 } from "lucide-react";
+import "@fontsource-variable/manrope";
+import "@fontsource-variable/newsreader";
+import "./styles.css";
+import { startCall, type Status } from "./audio/call";
+function App() {
+  const [status, setStatus] = useState<Status>("Ready to call");
+  const [error, setError] = useState<string>();
+  const hangUp = useRef<() => void>(() => {});
+  const active = status !== "Ready to call" && status !== "Call ended";
+  function toggle() {
+    if (active) return hangUp.current();
+    hangUp.current = startCall((state, message) => {
+      setStatus(state);
+      setError(message);
+    });
+  }
+  return (
+    <div className="page">
+      <header className="flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <svg
+            width="43"
+            height="43"
+            viewBox="0 0 48 48"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            aria-hidden="true"
+          >
+            {[0, 45, 90, 135, 180, 225, 270, 315].map((angle) => (
+              <ellipse
+                key={angle}
+                cx="24"
+                cy="14"
+                rx="6.6"
+                ry="12"
+                transform={"rotate(" + angle + " 24 24)"}
+              />
+            ))}
+          </svg>
+          <div className="brand">
+            Aura<small>SKINCARE</small>
+          </div>
+        </div>
+        <span className="flex items-center gap-2 text-sm font-semibold">
+          <AudioLines size={19} />
+          Voice support
+        </span>
+      </header>
+      <main className="flex flex-col items-center justify-center text-center">
+        <div className={"orb " + (active ? "active" : "")} aria-hidden="true">
+          {[8, 18, 30, 21, 44, 64, 37, 24, 48, 32, 19, 12, 6].map(
+            (height, i) => (
+              <i key={i} style={{ height, animationDelay: -i * 0.23 + "s" }} />
+            ),
+          )}
+        </div>
+        <div className="status flex items-center gap-2" role="status">
+          <b />
+          {status}
+        </div>
+        <h1>Talk to Aria</h1>
+        <p>Aura Skincare’s AI voice assistant</p>
+        <button
+          onClick={toggle}
+          className={
+            "flex items-center justify-center gap-3 " + (active ? "end" : "")
+          }
+        >
+          {active ? (
+            <>
+              <PhoneOff size={19} />
+              End Call
+            </>
+          ) : (
+            <>
+              <Phone size={19} fill="currentColor" />
+              Start Call
+            </>
+          )}
+        </button>
+        {error ? (
+          <div className="error" role="alert">
+            {error}
+          </div>
+        ) : (
+          <div className="hint flex items-center gap-2">
+            <Mic size={16} />
+            {status === "Connecting"
+              ? "Allow microphone access to begin"
+              : active
+                ? "Speak naturally, even while Aria is talking"
+                : "Allow microphone access to begin"}
+          </div>
+        )}
+      </main>
+      <footer className="flex items-center justify-center gap-3">
+        <Globe2 size={17} />
+        English <span /> हिन्दी <span /> Hinglish
+      </footer>
+    </div>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);
