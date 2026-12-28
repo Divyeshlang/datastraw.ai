@@ -1,33 +1,31 @@
 # Aria · Design decisions
 
-## Who uses Aria?
+## 1. Who uses Aria?
 
-A customer wants to know where an order is or whether it can still be cancelled. They can ask in English, Hindi or Hinglish and switch languages halfway through the call. A support manager can change how Aria speaks and open the transcript when a customer still needs help.
+Aura Skincare customers call Aria to track an order, ask about returns or cancel an order. They can switch between English, Hindi and Hinglish during the same call. The support manager can adjust how Aria speaks and open a call from the dashboard to see why a customer still needs help.
 
-## Three choices and their trade-offs
+## 2. What three choices did I make, and what did I reject?
 
-### 1. Stream audio over a WebSocket
+### A. Streaming audio over a WebSocket
 
-Uploading a recording after each turn would be simple, but Aria needs to notice when someone starts talking over her.
+I ruled out uploading a recording after each turn because Aria needs to hear a caller interrupt mid-sentence. The [browser](client/audio/call.ts) streams audio in 40 ms chunks. When the caller interrupts, it clears queued audio. The [server](server/voice/callSession.ts) tracks each reply by ID so it can ignore a late playback notification from the interrupted reply.
 
-The [browser](client/audio/call.ts) streams 40 ms of audio at a time and clears queued speech on interruption. The extra work is in the [server](server/voice/callSession.ts). It tracks each reply by ID so a late playback message from an interrupted reply can be ignored.
+### B. Checking cancellations on the server
 
-### 2. Keep order changes in server code
+I rejected relying on a prompt alone. What if the caller says “yes” before Aria finishes naming the order? The [cancellation tool](server/tools/orders.ts) requires a verified order in Processing and a clear confirmation for that specific order. The server accepts confirmation only after the browser reports that the question finished playing.
 
-What if someone says “yes” before Aria finishes naming the order? A model following a prompt might accept that early answer.
+### C. Keeping call history in the browser
 
-Aria uses the model to classify unclear requests. The [cancellation tool](server/tools/orders.ts) checks the verified order, Processing status and a one-use confirmation tied to that order. Confirmation becomes available only after the browser reports that the question finished playing. The trade-off is that an unusual way of saying yes may require another attempt.
+I chose [IndexedDB](client/history.ts) for this no-login demo. I ruled out a shared database because I’d need a way to control who could read each transcript. History survives a refresh, but anyone using the same browser profile can see it. A manager on another device can’t.
 
-### 3. Save demo history in the browser
+## 3. What did the AI get wrong, and how did I catch it?
 
-A shared database would need access controls to keep visitors’ transcripts separate. This demo has no login, so [IndexedDB](client/history.ts) stores calls in the current browser profile. History survives a refresh. Anyone sharing that profile can read it, and a manager on another device can't see it.
+During a voice test, the transcript read “Namaste, aap meri kya madad kar sakti hain?” Aria replied in English. The words looked right, but the language label said English. That pointed to a gap in the AI-assisted [language detection code](server/voice/turns.ts). It missed Hindi written in Latin letters.
 
-## A mistake caught during testing
+I added checks for common Hindi words and mixed English vocabulary, then saved the failing phrase as a [regression test](tests/call.test.ts). When I repeated the call, Aria answered in Hindi.
 
-The AI-assisted language detection code missed Hindi written in Latin letters. During a live test with synthetic speech, the recognizer returned “Namaste, aap meri kya madad kar sakti hain?” The transcript looked right, but Aria answered in English.
+## 4. What would break first with 50 calls at once?
 
-Comparing the transcript with the detected language narrowed the bug down to [language selection](server/voice/turns.ts). The fix checks for Hindi words written in Latin letters and looks for English words mixed in. The [regression tests](tests/call.test.ts) include the actual failing phrase. Repeating the call produced a Hindi reply.
+The first bottleneck would be the [three-call limit](server/index.ts) on a single server. If all three slots stayed occupied, the other 47 callers would hear no greeting and see a busy message. That estimate comes from the code. I haven’t run a 50-call load test.
 
-## What happens if 50 people call at once?
-
-[One server](server/index.ts) accepts three active calls. If those slots stay occupied, the other 47 callers get a busy message. That estimate comes from the code. I haven't run a 50-call load test. Before raising the limit, I'd check how many simultaneous streams the provider allows and measure reply times as traffic increases.
+Before raising the limit, I’d check how many simultaneous audio streams the provider allows and measure how long callers wait for the first reply as traffic increases.
