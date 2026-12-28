@@ -167,7 +167,27 @@ it("binds cancellation to completed playback and the next clear answer", async (
       .filter((e) => e.type === "order")
       .at(-1).order.status,
   ).toBe("Cancelled");
-  expect(JSON.stringify(events())).not.toContain("1177");
+  expect(events().find((e) => e.type === "customer").text).toBe(
+    "cancel ORD-103 1177",
+  );
+  expect(
+    JSON.stringify(events().filter((e) => e.type !== "customer")),
+  ).not.toContain("1177");
+  expect(
+    events()
+      .filter((e) => e.type === "tool")
+      .map((e) => e.name),
+  ).toContain("cancel_order");
+  expect(
+    events()
+      .filter((e) => e.type === "outcome")
+      .at(-1).info,
+  ).toMatchObject({
+    intent: "CANCEL_ORDER",
+    orderId: "ORD-103",
+    actionCompleted: true,
+    outcome: "RESOLVED",
+  });
 });
 it("announces an unverified transfer before ending the call", async () => {
   const { event, played, client, speak } = await setup();

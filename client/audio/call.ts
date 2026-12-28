@@ -1,5 +1,7 @@
 import type { SupportEvent } from "../../shared/support";
 import { defaults, type Settings } from "../../shared/settings";
+import type { LiveView, SavedCall } from "../../shared/records";
+import { Journal, speechEnd } from "../records";
 export type Status =
   | "Ready to call"
   | "Connecting"
@@ -11,7 +13,12 @@ export function startCall(
   update: (status: Status, error?: string) => void,
   support: (event: SupportEvent) => void = () => {},
   initial: Settings = defaults,
+  show: (view: LiveView) => void = () => {},
+  complete: (call: SavedCall) => void = () => {},
 ) {
+  const journal = new Journal(initial, show);
+  let handoff: SavedCall["handoff"];
+  let origin: number | undefined, detected: number | undefined;
   let current = initial;
   function configure(value: Settings) {
     current = value;
@@ -38,6 +45,7 @@ export function startCall(
   function end(error?: string) {
     if (done) return;
     done = true;
+    if (live) complete({ ...journal.finish(error), handoff });
     clearTimeout(timer);
     clear();
     stream?.getTracks().forEach((track) => track.stop());
@@ -55,6 +63,7 @@ export function startCall(
   function acknowledge() {
     if (drain !== undefined && !sources.size && socket?.readyState === 1) {
       socket.send("played:" + drain);
+      journal.played();
       drain = undefined;
     }
   }
@@ -73,6 +82,7 @@ export function startCall(
     };
     next = Math.max(next, ctx.currentTime + 0.015);
     source.start(next);
+    journal.playback(performance.now() + (next - ctx.currentTime) * 1000);
     next += audio.duration;
   }
   async function connect() {
@@ -120,6 +130,7 @@ export function startCall(
         if (ws.bufferedAmount > 64000)
           return end("Connection too slow for audio. Please reconnect.");
         ws.send(data);
+        origin ??= performance.now() - data.byteLength / 32;
       }
     };
     ws.onclose = ws.onerror = () =>
@@ -131,10 +142,26 @@ export function startCall(
         const event = JSON.parse(data);
         const { type, id, message } = event;
         switch (type) {
+          case "speechEnd":
+            detected = performance.now();
+            break;
+          case "customer":
+            journal.receive(
+              event,
+              speechEnd(origin, event.end_s, detected, performance.now()),
+            );
+            detected = undefined;
+            break;
+          case "partial":
+          case "tool":
+          case "outcome":
+            journal.receive(event);
+            break;
           case "order":
           case "handoff":
           case "clearOrder":
             support(event);
+            if (type === "handoff") handoff = event.handoff;
             if (type === "order" && event.receipt) {
               try {
                 localStorage.setItem("aura.cancelled", event.receipt);
@@ -150,15 +177,19 @@ export function startCall(
             live = true;
             break;
           case "clear":
+            journal.interrupt();
             clear();
             break;
           case "listening":
+            detected = undefined;
+            journal.receive({ type: "partial", text: "" });
             update("Listening");
             break;
           case "thinking":
             update("Thinking");
             break;
           case "speaking":
+            journal.receive(event);
             update("Speaking");
             break;
           case "drain":

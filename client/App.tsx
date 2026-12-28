@@ -1,4 +1,8 @@
-import { useRef, useState } from "react";
+import { useRef, useState, useEffect } from "react";
+import { History } from "lucide-react";
+import { DemoOrders, Transcript, CallHistory } from "./CallRecords";
+import { readCalls, saveCall } from "./history";
+import type { SavedCall, LiveView } from "../shared/records";
 import { createRoot } from "react-dom/client";
 import { Phone, PhoneOff, Mic, AudioLines, Globe2 } from "lucide-react";
 import "@fontsource-variable/manrope";
@@ -10,6 +14,36 @@ import { VoicePanel } from "./VoicePanel";
 import { readSettings, saveSettings } from "./preferences";
 import type { Settings } from "../shared/settings";
 function App() {
+  const [calls, setCalls] = useState<SavedCall[]>([]);
+  const [page, setPage] = useState("voice");
+  const [live, setLive] = useState<LiveView>();
+  const [warning, setWarning] = useState("");
+  useEffect(() => {
+    readCalls()
+      .then((rows) =>
+        setCalls((current) => [
+          ...current,
+          ...rows.filter(
+            (row) =>
+              !current.some((c) => c.record.call_id === row.record.call_id),
+          ),
+        ]),
+      )
+      .catch(() =>
+        setWarning(
+          "Could not open call history. Allow browser storage and refresh.",
+        ),
+      );
+  }, []);
+  function finish(call: SavedCall) {
+    setCalls((rows) => [call, ...rows]);
+    setPage(call.record.call_id);
+    saveCall(call).catch(() =>
+      setWarning(
+        "Could not save this call. It will be lost on refresh. Check browser storage.",
+      ),
+    );
+  }
   const [result, setResult] = useState<SupportEvent>();
   const [status, setStatus] = useState<Status>("Ready to call");
   const [error, setError] = useState<string>();
@@ -25,6 +59,7 @@ function App() {
   function toggle() {
     if (active) return hangUp.current?.();
     setResult(undefined);
+    setLive(undefined);
     hangUp.current = startCall(
       (state, message) => {
         setStatus(state);
@@ -32,6 +67,8 @@ function App() {
       },
       setResult,
       preferences,
+      setLive,
+      finish,
     );
   }
   return (
@@ -62,102 +99,152 @@ function App() {
             Aura<small>SKINCARE</small>
           </div>
         </div>
-        <span className="flex items-center gap-2 text-sm font-semibold">
-          <AudioLines size={19} />
-          Voice support
-        </span>
-      </header>
-      <div className="conversation">
-        <main className="flex flex-col items-center justify-center text-center">
-          <div className={"orb " + (active ? "active" : "")} aria-hidden="true">
-            {[8, 18, 30, 21, 44, 64, 37, 24, 48, 32, 19, 12, 6].map(
-              (height, i) => (
-                <i
-                  key={i}
-                  style={{ height, animationDelay: -i * 0.23 + "s" }}
-                />
-              ),
-            )}
-          </div>
-          <div className="status flex items-center gap-2" role="status">
-            <b />
-            {status}
-          </div>
-          <h1>Talk to Aria</h1>
-          <p>Aura Skincare’s AI voice assistant</p>
+        <nav>
           <button
-            onClick={toggle}
-            className={
-              "flex items-center justify-center gap-3 " + (active ? "end" : "")
-            }
+            aria-pressed={page === "voice"}
+            onClick={() => setPage("voice")}
           >
-            {active ? (
-              <>
-                <PhoneOff size={19} />
-                End Call
-              </>
-            ) : (
-              <>
-                <Phone size={19} fill="currentColor" />
-                Start Call
-              </>
-            )}
+            <AudioLines size={19} />
+            Voice support
           </button>
-          {error ? (
-            <div className="error" role="alert">
-              {error}
-            </div>
-          ) : (
-            <div className="hint flex items-center gap-2">
-              <Mic size={16} />
-              {status === "Connecting"
-                ? "Allow microphone access to begin"
-                : active
-                  ? "Speak naturally, even while Aria is talking"
-                  : "Allow microphone access to begin"}
-            </div>
-          )}
-          {result?.type === "order" && (
-            <section className="result" aria-live="polite">
-              <div className="flex justify-between gap-2">
-                <strong>{result.order.id}</strong>
-                <strong>{result.order.status}</strong>
+          <button
+            disabled={active}
+            aria-pressed={page !== "voice"}
+            onClick={() => setPage("history")}
+          >
+            <History size={17} />
+            Call history
+          </button>
+        </nav>
+      </header>
+      {page !== "voice" ? (
+        <CallHistory
+          calls={calls}
+          selected={page}
+          open={setPage}
+          warning={warning}
+        />
+      ) : (
+        <>
+          <div className={"conversation " + (active ? "in-call" : "")}>
+            <main className="flex flex-col items-center justify-center text-center">
+              <div
+                className={"orb " + (active ? "active" : "")}
+                aria-hidden="true"
+              >
+                {[8, 18, 30, 21, 44, 64, 37, 24, 48, 32, 19, 12, 6].map(
+                  (height, i) => (
+                    <i
+                      key={i}
+                      style={{ height, animationDelay: -i * 0.23 + "s" }}
+                    />
+                  ),
+                )}
               </div>
-              <div>
-                {result.order.customer} · {result.order.item}
+              <div className="status flex items-center gap-2" role="status">
+                <b />
+                {status}
               </div>
-              <div>
-                ₹{result.order.value.toLocaleString("en-IN")} ·{" "}
-                {result.order.payment}
-              </div>
-              {result.order.status !== "Cancelled" && (
-                <div>{result.order.notes}</div>
+              <h1>Talk to Aria</h1>
+              <p>Aura Skincare’s AI voice assistant</p>
+              <button
+                onClick={toggle}
+                className={
+                  "flex items-center justify-center gap-3 " +
+                  (active ? "end" : "")
+                }
+              >
+                {active ? (
+                  <>
+                    <PhoneOff size={19} />
+                    End Call
+                  </>
+                ) : (
+                  <>
+                    <Phone size={19} fill="currentColor" />
+                    Start Call
+                  </>
+                )}
+              </button>
+              {error ? (
+                <div className="error" role="alert">
+                  {error}
+                </div>
+              ) : (
+                <div className="hint flex items-center gap-2">
+                  <Mic size={16} />
+                  {status === "Connecting"
+                    ? "Allow microphone access to begin"
+                    : active
+                      ? "Speak naturally, even while Aria is talking"
+                      : "Allow microphone access to begin"}
+                </div>
               )}
-            </section>
-          )}
-          {result?.type === "handoff" && (
-            <section className="result" aria-live="polite">
-              <strong>Human handoff · Simulated</strong>
-              <div>Customer · {result.handoff.customer}</div>
-              <div>Order · {result.handoff.order}</div>
-              <div>Reason · {result.handoff.reason}</div>
-              <div>{result.handoff.summary}</div>
-            </section>
-          )}
-        </main>
-        <footer className="flex items-center justify-center gap-3">
-          <Globe2 size={17} />
-          English <span /> हिन्दी <span /> Hinglish
-        </footer>
-      </div>
-      <div className="settings">
-        {!saved && (
-          <div className="warning" role="alert">
-            Browser storage blocked. Changes will last until refresh.
+              {result?.type === "order" && (
+                <section className="result" aria-live="polite">
+                  <div className="flex justify-between gap-2">
+                    <strong>{result.order.id}</strong>
+                    <strong>{result.order.status}</strong>
+                  </div>
+                  <div>
+                    {result.order.customer} · {result.order.item}
+                  </div>
+                  <div>
+                    ₹{result.order.value.toLocaleString("en-IN")} ·{" "}
+                    {result.order.payment}
+                  </div>
+                  {result.order.status !== "Cancelled" && (
+                    <div>{result.order.notes}</div>
+                  )}
+                </section>
+              )}
+              {result?.type === "handoff" && (
+                <section className="result" aria-live="polite">
+                  <strong>Human handoff · Simulated</strong>
+                  <div>Customer · {result.handoff.customer}</div>
+                  <div>Order · {result.handoff.order}</div>
+                  <div>Reason · {result.handoff.reason}</div>
+                  <div>{result.handoff.summary}</div>
+                </section>
+              )}
+              {active && (
+                <Transcript
+                  lines={live?.lines ?? []}
+                  tools={live?.tools ?? []}
+                  partial={live?.partial ?? ""}
+                  live
+                />
+              )}
+              <DemoOrders
+                active={active}
+                cleared={() => setResult(undefined)}
+              />
+              {!active && (
+                <div className="privacy">
+                  Transcripts stay in this browser. Use sample details only.
+                </div>
+              )}
+              {warning && (
+                <div role="alert" className="warning">
+                  {warning}
+                </div>
+              )}
+            </main>
+            <footer className="flex items-center justify-center gap-3">
+              <Globe2 size={17} />
+              English <span /> हिन्दी <span /> Hinglish
+            </footer>
           </div>
-        )}
-        <VoicePanel value={preferences} active={active} change={change} />
-      </div>
+          <div className="settings">
+            {!saved && (
+              <div className="warning" role="alert">
+                Browser storage blocked. Changes will last until refresh.
+              </div>
+            )}
+            <VoicePanel value={preferences} active={active} change={change} />
+          </div>
+        </>
+      )}
     </div>
   );
 }

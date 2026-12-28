@@ -99,6 +99,7 @@ function identify(t: string): Topic | undefined {
     return "greeting";
 }
 export class Support {
+  topic: Topic = "unknown";
   private job?: "lookup" | "cancel" | "returns";
   private id?: string;
   private phone?: string;
@@ -127,6 +128,11 @@ export class Support {
     const { id, phone, invalid } = credentials(t);
     const confirmed = this.confirm,
       offer = this.offer;
+    this.topic = confirmed
+      ? "cancel"
+      : offer
+        ? "unknown"
+        : (this.job ?? "unknown");
     this.confirm = undefined;
     this.offer = undefined;
     if (confirmed && affirmative(t)) {
@@ -161,6 +167,7 @@ export class Support {
     };
     if (offer && affirmative(t)) return transfer("Outside policy", offer);
     let topic = identify(t);
+    if (topic) this.topic = topic;
     if (topic === "human" || topic === "damaged") {
       return topic === "human"
         ? transfer(
@@ -198,6 +205,7 @@ export class Support {
       topic = this.job ?? "lookup";
     if (!topic) topic = await classify();
     signal.throwIfAborted();
+    this.topic = topic;
     if (topic === "human")
       return transfer(
         "Customer requested a person",
@@ -238,6 +246,7 @@ export class Support {
       return { text: s("declined") };
     }
     if (topic !== "lookup" || !this.job) this.job = topic;
+    this.topic = this.job;
     let order = this.tools.current;
     if (invalid || phone || (id && id !== order?.id)) {
       this.tools.clear();

@@ -16,6 +16,7 @@ export function recognize() {
     mode: "codemix",
     encoding: "linear16",
     sample_rate: "16000",
+    return_timestamps: "true",
     threshold: "0.58",
     min_speech_duration_ms: "200",
     silence_duration_ms: "330",

@@ -2,6 +2,7 @@ import express from "express";
 import { createServer } from "node:http";
 import { WebSocketServer } from "ws";
 import { callSession } from "./voice/callSession";
+import { samples as demoOrders } from "./tools/orders";
 import { defaults, settings, voices } from "../shared/settings";
 import { speak } from "./voice/provider";
 if (!process.env.SARVAM_API_KEY && process.loadEnvFile) {
@@ -50,6 +51,7 @@ app.get("/preview/:name", async (req, res) => {
     res.sendStatus(503);
   }
 });
+app.get("/demo-orders", (_req, res) => res.json(demoOrders));
 app.use(express.static("dist"));
 const server = createServer(app);
 const calls = new WebSocketServer({

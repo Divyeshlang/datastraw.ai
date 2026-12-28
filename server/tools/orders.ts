@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import type { Order, Handoff } from "../../shared/support";
+import type { ToolName } from "../../shared/records";
 const orders: ReadonlyArray<Order & { phone: string; days?: number }> = [
   {
     id: "ORD-101",
@@ -65,6 +66,7 @@ const orders: ReadonlyArray<Order & { phone: string; days?: number }> = [
     days: 1,
   },
 ];
+export const samples = orders.map(({ id, phone }) => ({ id, phone }));
 export function deliveryDays(order: Order) {
   return orders.find((o) => o.id === order.id)?.days;
 }
@@ -88,7 +90,10 @@ export class OrderTools {
   private verified?: Order;
   private pending?: string;
   private cancelled?: string;
-  constructor(private readonly secret: string) {}
+  constructor(
+    private readonly secret: string,
+    private readonly log: (name: ToolName) => void = () => {},
+  ) {}
   restore(token: string) {
     if (this.verified || this.cancelled || !token) return;
     this.cancelled = orders.find(
@@ -103,6 +108,7 @@ export class OrderTools {
     this.pending = undefined;
   }
   get_order_details(id: string, digits: string) {
+    this.log("get_order_details");
     this.clear();
     const match = orders.find((o) => o.id === id && o.phone === digits);
     if (!match) return;
@@ -119,6 +125,7 @@ export class OrderTools {
     this.pending = undefined;
   }
   cancel_order(id: string, answer: string) {
+    this.log("cancel_order");
     const pending = this.pending;
     this.dismiss();
     const order = this.verified;
@@ -135,6 +142,7 @@ export class OrderTools {
     return { order: { ...order }, receipt: receipt(id, this.secret) };
   }
   transfer_to_human(reason: string, summary: string): Handoff {
+    this.log("transfer_to_human");
     this.dismiss();
     return {
       customer: this.verified?.customer ?? "Unverified caller",

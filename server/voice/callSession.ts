@@ -6,6 +6,8 @@ import { randomUUID } from "node:crypto";
 import { Silence, language, prompts } from "./turns";
 import { defaults, settings } from "../../shared/settings";
 import { selectedLanguage, greeting, styleReply } from "./style";
+import { snapshot, type LiveEvent } from "../../shared/records";
+import { outcome } from "./outcome";
 
 export function callSession(
   client: WebSocket,
@@ -14,8 +16,14 @@ export function callSession(
 ) {
   let preferences = settings(initial);
   const speech = service.recognize();
+  function publish(event: LiveEvent) {
+    if (client.readyState === WebSocket.OPEN)
+      client.send(JSON.stringify(event));
+  }
   const support = new Support(
-    new OrderTools(process.env.SARVAM_API_KEY || randomUUID()),
+    new OrderTools(process.env.SARVAM_API_KEY || randomUUID(), (name) =>
+      publish({ type: "tool", name }),
+    ),
   );
   let onPlayed: (() => void) | undefined;
   let started = false;
@@ -85,7 +93,9 @@ export function callSession(
             signal,
           );
       if (signal.aborted) return;
+      if (result) publish({ type: "outcome", info: outcome(support, result) });
       if (result?.event) client.send(JSON.stringify(result.event));
+      const applied = snapshot(preferences);
       const text =
         fixed ?? styleReply(result!.text, result!.event, spoken, preferences);
       onPlayed = result?.played;
@@ -97,7 +107,13 @@ export function callSession(
           if (id !== generation || closed) return;
           if (first) {
             first = false;
-            emit("speaking");
+            publish({
+              type: "speaking",
+              id,
+              text,
+              settings: applied,
+              reply: !fixed,
+            });
           }
           timeout(12000);
           client.send(bytes);
@@ -145,7 +161,12 @@ export function callSession(
   speech.on("message", (raw) => {
     if (closed) return;
     try {
-      const { event, text, language: detected } = JSON.parse(raw.toString());
+      const {
+        event,
+        text,
+        language: detected,
+        end_s,
+      } = JSON.parse(raw.toString());
       switch (event) {
         case "session.begin":
           emit("ready");
@@ -160,7 +181,11 @@ export function callSession(
           break;
         case "vad.speech_end":
           timeout(8000);
+          emit("speechEnd");
           emit("thinking");
+          break;
+        case "transcript.partial":
+          if (typeof text === "string") publish({ type: "partial", text });
           break;
         case "transcript.final":
           started = true;
@@ -170,6 +195,12 @@ export function callSession(
           }
           silence.customer();
           if (!/^[\d०-९ .,-]+$/.test(text)) locale = language(text, detected);
+          publish({
+            type: "customer",
+            text: text.trim(),
+            language: { en: "English", hi: "Hindi", mixed: "Hinglish" }[locale],
+            end_s,
+          });
           history.push({ role: "user", content: text.trim() });
           void reply();
           break;
