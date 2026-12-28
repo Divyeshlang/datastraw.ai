@@ -12,7 +12,7 @@ async function setup() {
   vi.useFakeTimers();
   const client = new Socket(),
     stt = new Socket();
-  const answer = vi.fn(async () => "Hello");
+  const classify = vi.fn(async () => "greeting" as const);
   const speak = vi.fn(
     async (_text: string, _signal: AbortSignal, send: (data: Buffer) => void) =>
       send(Buffer.alloc(32)),
@@ -20,7 +20,7 @@ async function setup() {
   callSession(client as unknown as WebSocket, {
     recognize: () => stt as unknown as WebSocket,
     speak,
-    answer,
+    classify,
   });
   async function event(event: string, text?: string) {
     stt.emit("message", JSON.stringify({ event, text }));
@@ -36,7 +36,7 @@ async function setup() {
     client.emit("message", "played:" + last.id, false);
   }
   await event("session.begin");
-  return { event, played, client, stt, answer, speak };
+  return { event, played, client, stt, classify, speak };
 }
 afterEach(() => vi.useRealTimers());
 it("checks in once and disconnects only after goodbye playback", async () => {
@@ -114,53 +114,6 @@ it("keeps the model history user-first after greetings and interruptions", () =>
   ).toEqual([{ role: "user", content: "Hello Who are you?" }]);
 });
 
-it("uses the dialogue model and never returns hidden reasoning as speech", async () => {
-  const { answer } = await import("../server/voice/provider");
-  const fetchMock = vi.fn(async (_url: string, _init: RequestInit) =>
-    Response.json({
-      choices: [{ message: { content: "", reasoning_content: "hidden" } }],
-    }),
-  );
-  vi.stubGlobal("fetch", fetchMock);
-  try {
-    await expect(
-      answer(
-        [{ role: "user", content: "Hello" }],
-        new AbortController().signal,
-      ),
-    ).rejects.toThrow("Empty reply");
-    expect(JSON.parse(String(fetchMock.mock.calls[0][1].body)).model).toBe(
-      "sarvam-105b-conversations",
-    );
-  } finally {
-    vi.unstubAllGlobals();
-  }
-});
-
-it("switches the reply instruction back to English after a Hindi turn", async () => {
-  const { answer } = await import("../server/voice/provider");
-  const fetchMock = vi.fn(async (_url: string, _init: RequestInit) =>
-    Response.json({ choices: [{ message: { content: "नमस्ते" } }] }),
-  );
-  vi.stubGlobal("fetch", fetchMock);
-  try {
-    const result = await answer(
-      [
-        { role: "user", content: "नमस्ते" },
-        { role: "assistant", content: "नमस्ते" },
-        { role: "user", content: "Can you help me?" },
-      ],
-      new AbortController().signal,
-    );
-    expect(
-      JSON.parse(String(fetchMock.mock.calls[0][1].body)).messages[0].content,
-    ).toContain("Speak only English");
-    expect(result).not.toContain("नमस्ते");
-  } finally {
-    vi.unstubAllGlobals();
-  }
-});
-
 it.each([
   ["मेरा ऑर्डर ट्रैक करना है", "mixed"],
   ["What company do you work for?", "en"],
@@ -184,4 +137,50 @@ it("preserves Aura Skincare's brand name in Hindi speech", async () => {
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it("binds cancellation to completed playback and the next clear answer", async () => {
+  const { event, client, played } = await setup();
+  played();
+  const ask = async (text: string) => {
+    await event("vad.speech_start");
+    await event("transcript.final", text);
+  };
+  const events = () =>
+    client.send.mock.calls
+      .map(([msg]) => msg)
+      .filter((m) => typeof m === "string")
+      .map((m) => JSON.parse(m));
+  await ask("cancel ORD-103 1177");
+  await ask("yes");
+  expect(events().some((e) => e.receipt)).toBe(false);
+  await ask("cancel my order");
+  played();
+  await ask("yes");
+  expect(events().filter((e) => e.receipt)).toHaveLength(1);
+  expect(
+    events()
+      .filter((e) => e.type === "order")
+      .at(-1).order.status,
+  ).toBe("Cancelled");
+  expect(JSON.stringify(events())).not.toContain("1177");
+});
+it("announces an unverified transfer before ending the call", async () => {
+  const { event, played, client, speak } = await setup();
+  played();
+  await event("transcript.final", "Can I talk to a human?");
+  expect(speak.mock.calls.at(-1)?.[0]).toContain("connecting");
+  expect(client.close).not.toHaveBeenCalled();
+  played();
+  expect(client.close).toHaveBeenCalledOnce();
+});
+it("expires a cancellation question after the silence check-in", async () => {
+  const { event, played, client } = await setup();
+  played();
+  await event("transcript.final", "cancel ORD-103 1177");
+  played();
+  await vi.advanceTimersByTimeAsync(8000);
+  played();
+  await event("transcript.final", "yes");
+  expect(JSON.stringify(client.send.mock.calls)).not.toContain("Cancelled");
 });

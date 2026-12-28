@@ -1,3 +1,4 @@
+import type { SupportEvent } from "../../shared/support";
 export type Status =
   | "Ready to call"
   | "Connecting"
@@ -5,7 +6,10 @@ export type Status =
   | "Thinking"
   | "Speaking"
   | "Call ended";
-export function startCall(update: (status: Status, error?: string) => void) {
+export function startCall(
+  update: (status: Status, error?: string) => void,
+  support: (event: SupportEvent) => void = () => {},
+) {
   let socket: WebSocket | undefined,
     context: AudioContext | undefined,
     stream: MediaStream | undefined;
@@ -94,6 +98,14 @@ export function startCall(update: (status: Status, error?: string) => void) {
         "/call",
     ));
     ws.binaryType = "arraybuffer";
+    ws.onopen = () => {
+      try {
+        const receipt = localStorage.getItem("aura.cancelled");
+        if (receipt) ws.send("receipt:" + receipt);
+      } catch {
+        end("Allow site storage so order changes can be saved.");
+      }
+    };
     mic.port.onmessage = ({ data }) => {
       if (live && ws.readyState === 1) {
         if (ws.bufferedAmount > 64000)
@@ -107,8 +119,23 @@ export function startCall(update: (status: Status, error?: string) => void) {
       if (done) return;
       try {
         if (data instanceof ArrayBuffer) return play(ctx, data);
-        const { type, id, message } = JSON.parse(data);
+        const event = JSON.parse(data);
+        const { type, id, message } = event;
         switch (type) {
+          case "order":
+          case "handoff":
+          case "clearOrder":
+            support(event);
+            if (type === "order" && event.receipt) {
+              try {
+                localStorage.setItem("aura.cancelled", event.receipt);
+              } catch {
+                end(
+                  "Order cancelled for this call, but the browser couldn't save the change.",
+                );
+              }
+            }
+            break;
           case "ready":
             clearTimeout(timer);
             live = true;

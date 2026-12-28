@@ -177,3 +177,27 @@ footer span {
     animation: none;
   }
 }
+.result {
+  width: min(420px, 94vw);
+  margin-top: 20px;
+  text-align: left;
+  border-radius: 18px;
+  padding: 18px 22px;
+  border: 1px solid #163f3326;
+  background: #fffcf5f5;
+  box-shadow: 0 5px 22px #173d3212;
+  font-size: 14px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.result strong {
+  font-size: 16px;
+  color: #174b39;
+}
+main:has(.result) .orb {
+  width: 98px;
+  gap: 2px;
+}
+main:has(.result) h1 {
+  font-size: 46px;
+}

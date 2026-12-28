@@ -1,12 +1,20 @@
 import WebSocket from "ws";
 import * as provider from "./provider";
+import { OrderTools } from "../tools/orders";
+import { Support } from "./support";
+import { randomUUID } from "node:crypto";
 import { Silence, language, prompts } from "./turns";
 
 export function callSession(
   client: WebSocket,
-  service: Pick<typeof provider, "recognize" | "answer" | "speak"> = provider,
+  service: Pick<typeof provider, "recognize" | "classify" | "speak"> = provider,
 ) {
   const speech = service.recognize();
+  const support = new Support(
+    new OrderTools(process.env.SARVAM_API_KEY || randomUUID()),
+  );
+  let onPlayed: (() => void) | undefined;
+  let started = false;
   const history: provider.Message[] = [];
   let locale: keyof typeof prompts = "en";
   const silence = new Silence();
@@ -50,6 +58,7 @@ export function callSession(
     controller.abort();
     silence.pause();
     pending = undefined;
+    onPlayed = undefined;
     ending = false;
     emit("clear");
   }
@@ -61,8 +70,19 @@ export function callSession(
     timeout(12000);
     emit("thinking");
     try {
-      const text = fixed ?? (await service.answer(history, signal, locale));
+      if (fixed) support.interruptPrompt();
+      const result = fixed
+        ? undefined
+        : await support.respond(
+            history.at(-1)!.content,
+            locale,
+            () => service.classify(history, signal),
+            signal,
+          );
       if (signal.aborted) return;
+      if (result?.event) client.send(JSON.stringify(result.event));
+      const text = fixed ?? result!.text;
+      onPlayed = result?.played;
       let first = true;
       await service.speak(text, signal, (bytes) => {
         if (id !== generation || closed) return;
@@ -75,7 +95,7 @@ export function callSession(
       });
       if (signal.aborted) return;
       pending = text;
-      ending = goodbye;
+      ending = goodbye || Boolean(result?.handoff);
       emit("drain");
       timeout(45000);
     } catch (error) {
@@ -126,12 +146,13 @@ export function callSession(
           emit("thinking");
           break;
         case "transcript.final":
+          started = true;
           if (!text?.trim()) {
             listen();
             break;
           }
           silence.customer();
-          locale = language(text, detected);
+          if (!/^[\d०-९ .,-]+$/.test(text)) locale = language(text, detected);
           history.push({ role: "user", content: text.trim() });
           void reply();
           break;
@@ -149,7 +170,11 @@ export function callSession(
       if (speech.readyState === WebSocket.OPEN) speech.send(raw);
       return;
     }
+    if (!started && raw.toString().startsWith("receipt:"))
+      support.tools.restore(raw.toString().slice(8));
     if (pending && raw.toString() === "played:" + generation) {
+      onPlayed?.();
+      onPlayed = undefined;
       history.push({ role: "assistant", content: pending });
       pending = undefined;
       if (ending) {

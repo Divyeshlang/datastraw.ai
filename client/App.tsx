@@ -5,17 +5,20 @@ import "@fontsource-variable/manrope";
 import "@fontsource-variable/newsreader";
 import "./styles.css";
 import { startCall, type Status } from "./audio/call";
+import type { SupportEvent } from "../shared/support";
 function App() {
+  const [result, setResult] = useState<SupportEvent>();
   const [status, setStatus] = useState<Status>("Ready to call");
   const [error, setError] = useState<string>();
   const hangUp = useRef<() => void>(() => {});
   const active = status !== "Ready to call" && status !== "Call ended";
   function toggle() {
     if (active) return hangUp.current();
+    setResult(undefined);
     hangUp.current = startCall((state, message) => {
       setStatus(state);
       setError(message);
-    });
+    }, setResult);
   }
   return (
     <div className="page">
@@ -95,6 +98,33 @@ function App() {
                 ? "Speak naturally, even while Aria is talking"
                 : "Allow microphone access to begin"}
           </div>
+        )}
+        {result?.type === "order" && (
+          <section className="result" aria-live="polite">
+            <div className="flex justify-between gap-2">
+              <strong>{result.order.id}</strong>
+              <strong>{result.order.status}</strong>
+            </div>
+            <div>
+              {result.order.customer} · {result.order.item}
+            </div>
+            <div>
+              ₹{result.order.value.toLocaleString("en-IN")} ·{" "}
+              {result.order.payment}
+            </div>
+            {result.order.status !== "Cancelled" && (
+              <div>{result.order.notes}</div>
+            )}
+          </section>
+        )}
+        {result?.type === "handoff" && (
+          <section className="result" aria-live="polite">
+            <strong>Human handoff · Simulated</strong>
+            <div>Customer · {result.handoff.customer}</div>
+            <div>Order · {result.handoff.order}</div>
+            <div>Reason · {result.handoff.reason}</div>
+            <div>{result.handoff.summary}</div>
+          </section>
         )}
       </main>
       <footer className="flex items-center justify-center gap-3">
