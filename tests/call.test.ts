@@ -169,3 +169,19 @@ it.each([
 ])("handles code-mixed recognition of %s", (text, expected) => {
   expect(language(text, "hi-IN")).toBe(expected);
 });
+
+it("preserves Aura Skincare's brand name in Hindi speech", async () => {
+  const { speak } = await import("../server/voice/provider");
+  const fetchMock = vi.fn(
+    async (_url: string, _init: RequestInit) => new Response(new Uint8Array(4)),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  try {
+    await speak("मैं आभा स्किनकेयर से हूँ।", new AbortController().signal, vi.fn());
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1].body)).text).toBe(
+      "मैं ऑरा स्किनकेयर से हूँ।",
+    );
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

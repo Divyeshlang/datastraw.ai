@@ -71,7 +71,13 @@ export async function answer(
       reasoning_effort: null,
       max_tokens: 256,
       messages: [
-        { role: "system", content: prompt + " For this turn: " + instruction },
+        {
+          role: "system",
+          content:
+            prompt +
+            " Keep the proper names Aria and Aura Skincare unchanged (आरिया and ऑरा स्किनकेयर in Hindi). For this turn: " +
+            instruction,
+        },
         ...turns,
       ],
     },
@@ -122,7 +128,7 @@ export async function speak(
   const r = await request(
     "/text-to-speech/stream",
     {
-      text,
+      text: text.replace(/आभा\s*(?:स्किन\s*केयर|skin\s*care)/gi, "ऑरा स्किनकेयर"),
       model: "bulbul:v4-flash",
       speaker: "simran_en_customer",
       language_code: /[\u0900-\u097f]/.test(text) ? "hi-IN" : "en-IN",
