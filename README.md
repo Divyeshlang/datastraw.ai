@@ -37,22 +37,45 @@ npm start
 
 Open [localhost on port 3000](http://localhost:3000). The Node server loads the environment and serves the compiled client from `dist/`. Rebuild after editing the client and restart after server or environment changes. Use localhost or HTTPS for microphone access.
 
-## How a call works
+## Architecture diagram
 
-```text
-Chrome · React + Web Audio
-  │  16 kHz mono PCM, settings, playback acknowledgements
-  │  WebSocket /call ↕ audio, transcripts, tool and status events
-  ▼
-Node.js · Express + ws
-  ├─ Recognition ↔ Sarvam saaras:v4 (speech activity and text)
-  ├─ Intent rules → sarvam-105b-conversations when unclear
-  ├─ Policy and order checks → approved response wording
-  └─ Synthesis ↔ Sarvam bulbul:v4-flash → streamed audio to Chrome
+Chrome and the Node.js server share one WebSocket at `/call`. Chrome streams microphone audio and voice settings to the server. Aria’s voice, transcript and tool events travel back over the same connection.
 
-Chrome → localStorage (settings and signed cancellation receipt)
-       → IndexedDB (call records) → Call history and Dashboard
+```mermaid
+flowchart TB
+    subgraph browser["Chrome · React and Web Audio"]
+        prefs[("localStorage<br/>Settings and cancellation receipt")]
+        ui["Voice controls, microphone<br/>and audio playback"]
+        history[("IndexedDB<br/>Call records")]
+        review["Call history and dashboard"]
+        prefs <--> ui
+        ui -->|Completed call| history
+        history --> review
+    end
+
+    subgraph backend["Node.js on Render · Express and ws"]
+        session["Call session<br/>Turn-taking and interruptions"]
+        support["Intent routing and policy checks"]
+        tools["Order lookup, cancellation<br/>and simulated handoff"]
+        session -->|Customer transcript| support
+        support <-->|Tool calls and results| tools
+        support -->|Reply text| session
+    end
+
+    subgraph sarvam["Sarvam AI"]
+        stt["Speech recognition<br/>saaras:v4"]
+        llm["Intent classification<br/>sarvam-105b-conversations"]
+        tts["Speech synthesis<br/>bulbul:v4-flash"]
+    end
+
+    ui <-->|WebSocket /call| session
+    session <-->|Audio and speech events| stt
+    support -.->|Only if intent is unclear| llm
+    llm -.->|Topic label| support
+    session <-->|Reply text and streamed audio| tts
 ```
+
+The server keeps the API key and decides which actions are allowed. The conversation model can suggest a topic, but only server code can verify a caller or cancel an order. The dashboard reads saved calls from the current browser profile.
 
 ### Follow a cancellation through the code
 
