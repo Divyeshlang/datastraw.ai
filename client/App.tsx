@@ -1,5 +1,6 @@
 import { useRef, useState, useEffect } from "react";
-import { History } from "lucide-react";
+import { History, ChartColumn } from "lucide-react";
+import { Dashboard } from "./Dashboard";
 import { DemoOrders, Transcript, CallHistory } from "./CallRecords";
 import { readCalls, saveCall } from "./history";
 import type { SavedCall, LiveView } from "../shared/records";
@@ -16,6 +17,7 @@ import type { Settings } from "../shared/settings";
 function App() {
   const [calls, setCalls] = useState<SavedCall[]>([]);
   const [page, setPage] = useState("voice");
+  const [loading, setLoading] = useState(true);
   const [live, setLive] = useState<LiveView>();
   const [warning, setWarning] = useState("");
   useEffect(() => {
@@ -33,7 +35,8 @@ function App() {
         setWarning(
           "Could not open call history. Allow browser storage and refresh.",
         ),
-      );
+      )
+      .finally(() => setLoading(false));
   }, []);
   function finish(call: SavedCall) {
     setCalls((rows) => [call, ...rows]);
@@ -109,15 +112,30 @@ function App() {
           </button>
           <button
             disabled={active}
-            aria-pressed={page !== "voice"}
+            aria-pressed={page !== "voice" && page !== "dashboard"}
             onClick={() => setPage("history")}
           >
             <History size={17} />
             Call history
           </button>
+          <button
+            disabled={active}
+            aria-pressed={page === "dashboard"}
+            onClick={() => setPage("dashboard")}
+          >
+            <ChartColumn size={17} />
+            Dashboard
+          </button>
         </nav>
       </header>
-      {page !== "voice" ? (
+      {page === "dashboard" ? (
+        <Dashboard
+          calls={calls}
+          open={setPage}
+          loading={loading}
+          warning={warning}
+        />
+      ) : page !== "voice" ? (
         <CallHistory
           calls={calls}
           selected={page}
