@@ -48,10 +48,11 @@ export function callSession(
     );
   }
   function stop() {
+    clearTimeout(deadline);
+    if (closed) return;
     closed = true;
     controller.abort();
     silence.pause();
-    clearTimeout(deadline);
     clearTimeout(limit);
     if (speech.readyState === WebSocket.OPEN)
       speech.send(JSON.stringify({ event: "end" }));
@@ -236,7 +237,12 @@ export function callSession(
       if (ending) {
         emit("ended");
         stop();
-        client.close();
+        // Let the browser stop sending audio and initiate the close handshake.
+        // Release the socket even if an older client ignores the ended event.
+        deadline = setTimeout(() => {
+          if (client.readyState === WebSocket.OPEN)
+            client.close(1000, "Call ended");
+        }, 2000);
       } else listen();
     }
   });

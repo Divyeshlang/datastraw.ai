@@ -50,7 +50,8 @@ export function startCall(
     clearTimeout(timer);
     clear();
     stream?.getTracks().forEach((track) => track.stop());
-    socket?.close();
+    if (error) socket?.close();
+    else socket?.close(1000, "Call ended");
     void context?.close();
     update("Call ended", error);
   }

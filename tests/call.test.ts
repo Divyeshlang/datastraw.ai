@@ -55,7 +55,13 @@ it("checks in once and disconnects only after goodbye playback", async () => {
   expect(speak.mock.calls[2][0]).toBe(prompts.en[1]);
   expect(client.close).not.toHaveBeenCalled();
   played();
-  expect(client.close).toHaveBeenCalledOnce();
+  expect(client.send).toHaveBeenLastCalledWith(
+    expect.stringContaining('"ended"'),
+  );
+  expect(client.close).not.toHaveBeenCalled();
+  client.emit("close", 1000);
+  await vi.advanceTimersByTimeAsync(2500);
+  expect(client.close).not.toHaveBeenCalled();
 });
 it("interrupts playback and ignores stale acknowledgements", async () => {
   const { client, speak, event } = await setup();
@@ -201,7 +207,33 @@ it("announces an unverified transfer before ending the call", async () => {
   expect(speak.mock.calls.at(-1)?.[0]).toContain("connecting");
   expect(client.close).not.toHaveBeenCalled();
   played();
+  expect(client.send).toHaveBeenLastCalledWith(
+    expect.stringContaining('"ended"'),
+  );
+  expect(client.close).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(client.close).toHaveBeenCalledWith(1000, "Call ended");
   expect(client.close).toHaveBeenCalledOnce();
+});
+it("ignores late audio, duplicate acknowledgements and provider shutdown during the close handshake", async () => {
+  const { event, played, client, stt } = await setup();
+  played();
+  await event("transcript.final", "human please");
+  played();
+  const last = JSON.parse(client.send.mock.calls.at(-1)![0]);
+  expect(last.type).toBe("ended");
+  client.emit("message", "played:" + last.id, false);
+  client.emit("message", Buffer.alloc(1280), true);
+  stt.emit("close");
+  client.emit("close", 1000);
+  await vi.advanceTimersByTimeAsync(60000);
+  expect(stt.close).toHaveBeenCalledOnce();
+  expect(stt.send).toHaveBeenLastCalledWith(JSON.stringify({ event: "end" }));
+  expect(
+    client.send.mock.calls.filter(([msg]) => String(msg).includes('"ended"')),
+  ).toHaveLength(1);
+  expect(client.send).toHaveBeenLastCalledWith(JSON.stringify(last));
+  expect(client.close).not.toHaveBeenCalled();
 });
 it("expires a cancellation question after the silence check-in", async () => {
   const { event, played, client } = await setup();
