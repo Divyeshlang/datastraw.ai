@@ -4,11 +4,15 @@ import { OrderTools } from "../tools/orders";
 import { Support } from "./support";
 import { randomUUID } from "node:crypto";
 import { Silence, language, prompts } from "./turns";
+import { defaults, settings } from "../../shared/settings";
+import { selectedLanguage, greeting, styleReply } from "./style";
 
 export function callSession(
   client: WebSocket,
   service: Pick<typeof provider, "recognize" | "classify" | "speak"> = provider,
+  initial = defaults,
 ) {
+  let preferences = settings(initial);
   const speech = service.recognize();
   const support = new Support(
     new OrderTools(process.env.SARVAM_API_KEY || randomUUID()),
@@ -70,29 +74,36 @@ export function callSession(
     timeout(12000);
     emit("thinking");
     try {
+      const spoken = selectedLanguage(preferences, locale);
       if (fixed) support.interruptPrompt();
       const result = fixed
         ? undefined
         : await support.respond(
             history.at(-1)!.content,
-            locale,
+            spoken,
             () => service.classify(history, signal),
             signal,
           );
       if (signal.aborted) return;
       if (result?.event) client.send(JSON.stringify(result.event));
-      const text = fixed ?? result!.text;
+      const text =
+        fixed ?? styleReply(result!.text, result!.event, spoken, preferences);
       onPlayed = result?.played;
       let first = true;
-      await service.speak(text, signal, (bytes) => {
-        if (id !== generation || closed) return;
-        if (first) {
-          first = false;
-          emit("speaking");
-        }
-        timeout(12000);
-        client.send(bytes);
-      });
+      await service.speak(
+        text,
+        signal,
+        (bytes) => {
+          if (id !== generation || closed) return;
+          if (first) {
+            first = false;
+            emit("speaking");
+          }
+          timeout(12000);
+          client.send(bytes);
+        },
+        preferences,
+      );
       if (signal.aborted) return;
       pending = text;
       ending = goodbye || Boolean(result?.handoff);
@@ -117,7 +128,13 @@ export function callSession(
   function listen() {
     clearTimeout(deadline);
     emit("listening");
-    silence.listen((bye) => void reply(prompts[locale][bye ? 1 : 0], bye));
+    silence.listen(
+      (bye) =>
+        void reply(
+          prompts[selectedLanguage(preferences, locale)][bye ? 1 : 0],
+          bye,
+        ),
+    );
   }
   const limit = setTimeout(
     () => fail("Call time limit reached. Please start a new call."),
@@ -133,7 +150,7 @@ export function callSession(
         case "session.begin":
           emit("ready");
           void reply(
-            "Hi, I'm Aria from Aura Skincare. How can I help you today?",
+            greeting(selectedLanguage(preferences, locale), preferences),
           );
           break;
         case "vad.speech_start":
@@ -168,6 +185,14 @@ export function callSession(
     if (closed) return;
     if (binary) {
       if (speech.readyState === WebSocket.OPEN) speech.send(raw);
+      return;
+    }
+    if (raw.toString().startsWith("settings:")) {
+      try {
+        preferences = settings(JSON.parse(raw.toString().slice(9)));
+      } catch {
+        fail("Unable to apply voice settings. Please restart the call.");
+      }
       return;
     }
     if (!started && raw.toString().startsWith("receipt:"))

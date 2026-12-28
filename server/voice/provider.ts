@@ -1,5 +1,6 @@
 import WebSocket from "ws";
 import { topics, type Topic } from "./support";
+import { defaults, type Settings } from "../../shared/settings";
 export type Message = { role: "user" | "assistant"; content: string };
 const api = "https://api.sarvam.ai";
 function headers() {
@@ -79,17 +80,19 @@ export async function speak(
   text: string,
   signal: AbortSignal,
   send: (data: Buffer) => void,
+  voice: Settings = defaults,
 ) {
   const r = await request(
     "/text-to-speech/stream",
     {
       text: text.replace(/आभा\s*(?:स्किन\s*केयर|skin\s*care)/gi, "ऑरा स्किनकेयर"),
       model: "bulbul:v4-flash",
-      speaker: "simran_en_customer",
+      speaker:
+        voice.voice === "Simran" ? "simran_en_customer" : "shubh_enhi_ads",
       language_code: /[\u0900-\u097f]/.test(text) ? "hi-IN" : "en-IN",
       speech_sample_rate: 16000,
       output_audio_codec: "linear16",
-      pace: 1,
+      pace: voice.speed,
     },
     signal,
   );

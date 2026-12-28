@@ -1,4 +1,5 @@
 import type { SupportEvent } from "../../shared/support";
+import { defaults, type Settings } from "../../shared/settings";
 export type Status =
   | "Ready to call"
   | "Connecting"
@@ -9,7 +10,14 @@ export type Status =
 export function startCall(
   update: (status: Status, error?: string) => void,
   support: (event: SupportEvent) => void = () => {},
+  initial: Settings = defaults,
 ) {
+  let current = initial;
+  function configure(value: Settings) {
+    current = value;
+    if (socket?.readyState === 1)
+      socket.send("settings:" + JSON.stringify(value));
+  }
   let socket: WebSocket | undefined,
     context: AudioContext | undefined,
     stream: MediaStream | undefined;
@@ -95,10 +103,11 @@ export function startCall(
     const ws = (socket = new WebSocket(
       (location.protocol === "https:" ? "wss://" : "ws://") +
         location.host +
-        "/call",
+        "/call?panel=1",
     ));
     ws.binaryType = "arraybuffer";
     ws.onopen = () => {
+      configure(current);
       try {
         const receipt = localStorage.getItem("aura.cancelled");
         if (receipt) ws.send("receipt:" + receipt);
@@ -176,5 +185,5 @@ export function startCall(
           : "Can’t start audio. Check your microphone and close other apps using it.",
     ),
   );
-  return () => end();
+  return Object.assign(() => end(), { configure });
 }
