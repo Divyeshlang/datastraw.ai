@@ -12,7 +12,10 @@ export const prompts = {
     "मैं अभी call end कर रही हूँ। Aura Skincare को call करने के लिए thanks. Take care!",
   ],
 };
-export function language(text: string, detected?: string) {
+export function language(
+  text: string,
+  detected?: string,
+): keyof typeof prompts {
   const hindi = /[\u0900-\u097f]/.test(text);
   if (hindi && /[a-z]{2}/i.test(text)) return "mixed";
   if (hindi || detected?.startsWith("hi")) return "hi";

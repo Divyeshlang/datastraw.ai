@@ -136,3 +136,27 @@ it("uses the dialogue model and never returns hidden reasoning as speech", async
     vi.unstubAllGlobals();
   }
 });
+
+it("switches the reply instruction back to English after a Hindi turn", async () => {
+  const { answer } = await import("../server/voice/provider");
+  const fetchMock = vi.fn(async (_url: string, _init: RequestInit) =>
+    Response.json({ choices: [{ message: { content: "नमस्ते" } }] }),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  try {
+    const result = await answer(
+      [
+        { role: "user", content: "नमस्ते" },
+        { role: "assistant", content: "नमस्ते" },
+        { role: "user", content: "Can you help me?" },
+      ],
+      new AbortController().signal,
+    );
+    expect(
+      JSON.parse(String(fetchMock.mock.calls[0][1].body)).messages[0].content,
+    ).toContain("Speak only English");
+    expect(result).not.toContain("नमस्ते");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

@@ -61,7 +61,7 @@ export function callSession(
     timeout(12000);
     emit("thinking");
     try {
-      const text = fixed ?? (await service.answer(history, signal));
+      const text = fixed ?? (await service.answer(history, signal, locale));
       if (signal.aborted) return;
       let first = true;
       await service.speak(text, signal, (bytes) => {

@@ -1,4 +1,5 @@
 import WebSocket from "ws";
+import { language } from "./turns";
 export type Message = { role: "user" | "assistant"; content: string };
 const api = "https://api.sarvam.ai";
 function headers() {
@@ -49,19 +50,34 @@ export function conversation(messages: Message[]) {
   }
   return turns;
 }
-export async function answer(messages: Message[], signal: AbortSignal) {
+export async function answer(
+  messages: Message[],
+  signal: AbortSignal,
+  locale = language(messages.at(-1)?.content ?? ""),
+) {
+  const instruction = {
+    en: "Speak only English. Use English words and Latin script only. Do not use Hindi or Hinglish.",
+    hi: "जवाब केवल सहज हिन्दी में दें। देवनागरी में लिखें। अंग्रेज़ी शब्दों से बचें।",
+    mixed:
+      "Reply in conversational Hinglish, mixing Devanagari Hindi with English words in Latin script.",
+  }[locale];
   const r = await request(
     "/v2/chat/completions",
     {
       model: "sarvam-105b-conversations",
       reasoning_effort: null,
       max_tokens: 256,
-      messages: [{ role: "system", content: prompt }, ...conversation(messages)],
+      messages: [
+        { role: "system", content: prompt + " For this turn: " + instruction },
+        ...conversation(messages),
+      ],
     },
     signal,
   );
   const text = (await r.json()).choices?.[0]?.message?.content?.trim();
   if (!text) throw new Error("Empty reply");
+  if (locale === "en" && /[\u0900-\u097f]/.test(text))
+    return "Sorry, could you repeat that so I can answer in English?";
   return text as string;
 }
 export async function speak(
